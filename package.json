@@ -1,0 +1,15 @@
+{
+  "name": "orbit-admin-template",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs",
+    "start": "node server.mjs",
+    "check": "node --check app.js && node --check graph.js && node --check constellation.js && node --check server.mjs"
+  },
+  "description": "后端模版：管理后台前端界面与交互动效",
+  "engines": {
+    "node": ">=20"
+  }
+}

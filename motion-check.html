@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="zh-CN">
+	<meta charset="utf-8" />
+	<title>动效运行回归验证</title>
+	<style>
+		body {
+			font: 14px system-ui;
+			margin: 20px;
+			background: #eef3f3;
+			color: #243130;
+		}
+		button {
+			padding: 10px 20px;
+		}
+		pre {
+			white-space: pre-wrap;
+			height: 150px;
+			overflow: auto;
+		}
+		iframe {
+			width: calc(100vw - 44px);
+			height: 850px;
+			border: 1px solid #ccd4d4;
+			border-radius: 12px;
+		}
+		.pass {
+			color: #337c52;
+		}
+		.fail {
+			color: #b23546;
+		}
+	</style>
+	<h1>动效运行回归验证</h1>
+	<p>在真实页面中检查 DOM 保留、连续点选、动画中断和登录交接；不连接后台。</p>
+	<button id="run">运行验证</button>
+	<pre id="results">等待运行</pre>
+	<iframe title="被测管理后台" src="/index.html"></iframe>
+	<script type="module">
+		const frame = document.querySelector("iframe"),
+			output = document.querySelector("#results"),
+			button = document.querySelector("#run");
+		const sleep = ms => new Promise(r => setTimeout(r, ms));
+		let results = [];
+		function check(name, pass, detail = "") {
+			results.push({ name, pass, detail });
+			output.textContent = results.map(r => `${r.pass ? "PASS" : "FAIL"} ${r.name}${r.detail ? " — " + r.detail : ""}`).join("\n");
+			output.className = results.every(r => r.pass) ? "pass" : "fail";
+		}
+		button.onclick = async () => {
+			button.disabled = true;
+			results = [];
+			output.textContent = "运行中…";
+			const doc = frame.contentDocument,
+				win = frame.contentWindow;
+			const q = s => doc.querySelector(s),
+				click = s => {
+					const el = q(s);
+					if (!el) throw Error("Missing " + s);
+					el.dispatchEvent(new win.MouseEvent("click", { bubbles: true }));
+				};
+			const until = async (fn, timeout = 5000) => {
+				const start = performance.now();
+				while (!fn()) {
+					if (performance.now() - start > timeout) throw Error("等待页面超时");
+					await sleep(16);
+				}
+			};
+			const originalLocal = localStorage.getItem("admin-demo-session"),
+				originalSession = sessionStorage.getItem("admin-demo-session");
+			try {
+				await until(() => q(".shell") || q("#login-form"));
+				if (q("#login-form")) {
+					q("#login-form").requestSubmit();
+					await until(() => q(".shell") && !q(".login-handoff"));
+				}
+				click('.nav-item[data-route="menus"]');
+				await until(() => q(".live-graph"));
+				await sleep(800);
+				const page = q(".page-enter"),
+					heading = q("h1"),
+					panel = q(".graph-panel"),
+					svg = q(".live-graph"),
+					detail = q(".graph-detail"),
+					nodes = [...svg.querySelectorAll(".live-node")],
+					paths = [...svg.querySelectorAll(".live-edges path")];
+				let replaced = 0;
+				const observer = new MutationObserver(records =>
+					records.forEach(r =>
+						r.removedNodes.forEach(n => {
+							if (n === page || n === panel || n === svg || nodes.includes(n) || paths.includes(n)) replaced++;
+						})
+					)
+				);
+				observer.observe(q("#main"), { childList: true, subtree: true });
+				click('[data-action="graph-system"]');
+				await sleep(700);
+				check("全景下钻保留 SVG 和所有节点", q(".live-graph") === svg && nodes.every(n => n.isConnected));
+				click('[data-action="graph-menu"][data-index="0"]');
+				await sleep(1400);
+				const stableNode = q('[data-node="system-3"]'),
+					position = stableNode.getBoundingClientRect();
+				for (let i = 0; i < 21; i++) {
+					click(`[data-action="graph-menu"][data-index="${i % 7}"]`);
+					await sleep(35);
+				}
+				await sleep(1000);
+				check(
+					"连续 21 次点选无整页替换",
+					q(".page-enter") === page && q("h1") === heading && q(".graph-panel") === panel && replaced === 0,
+					`被替换的页面/画布/节点/连线：${replaced}`
+				);
+				check("节点与连线全部保留", nodes.every(n => n.isConnected) && paths.every(n => n.isConnected));
+				const finalPosition = stableNode.getBoundingClientRect();
+				check(
+					"兄弟节点切换不移动星图布局",
+					Math.abs(finalPosition.x - position.x) < 0.5 && Math.abs(finalPosition.y - position.y) < 0.5,
+					`稳定节点位移 ${Math.hypot(finalPosition.x - position.x, finalPosition.y - position.y).toFixed(3)}px`
+				);
+				check(
+					"详情容器保留且最终选择正确",
+					q(".graph-detail") === detail &&
+						detail.querySelector("h2").textContent === "参数配置" &&
+						q('[data-node="system-6"]').getAttribute("aria-pressed") === "true"
+				);
+				check(
+					"页面没有重新播放入场",
+					q(".page-enter")
+						.getAnimations()
+						.every(a => a.playState === "finished")
+				);
+				click('[data-action="graph-close"]');
+				await sleep(600);
+				check("关闭详情保留画布且不可聚焦", q(".live-graph") === svg && detail.inert && detail.getAttribute("aria-hidden") === "true");
+				click('[data-action="graph-home"]');
+				await sleep(800);
+				check("返回全景仍保留节点", q(".live-graph") === svg && nodes.every(n => n.isConnected));
+				observer.disconnect();
+				click('.nav-item[data-route="roles"]');
+				click('[data-action="view"][data-value="溯源"]');
+				await sleep(700);
+				const roleSvg = q(".live-graph");
+				click('[data-action="graph-roles"]');
+				await sleep(650);
+				for (let i = 0; i < 6; i++) {
+					click(`[data-action="graph-role"][data-index="${i}"]`);
+					await sleep(40);
+				}
+				await sleep(800);
+				check("角色星图快速切换正确", q(".live-graph") === roleSvg && q(".graph-detail h2").textContent === "只读访客");
+				click('.nav-item[data-route="dictionaries"]');
+				await sleep(700);
+				const grid = q(".dictionary-grid"),
+					cards = [...grid.children],
+					titles = cards.map(c => c.querySelector(".dict-title"));
+				click('[data-action="dict-expand"][data-index="1"]');
+				await sleep(120);
+				const during = cards[1].getBoundingClientRect().width;
+				check(
+					"卡片使用宽高动画而非缩放文字",
+					cards[1].getAnimations().some(a => a.effect.getKeyframes().some(k => k.width)) &&
+						!cards[1].getAnimations().some(a => a.effect.getKeyframes().some(k => String(k.transform).includes("scale")))
+				);
+				click('[data-action="dict-expand"][data-index="1"]');
+				await sleep(60);
+				click('[data-action="dict-expand"][data-index="2"]');
+				await sleep(650);
+				check("展开中反向操作保留卡片及标题", cards.every(c => c.isConnected) && titles.every(t => t.isConnected) && q(".dictionary-grid") === grid);
+				check(
+					"快速展开最终布局无重叠",
+					cards[2].classList.contains("expanded") &&
+						cards[2].getBoundingClientRect().width > grid.getBoundingClientRect().width - 2 &&
+						cards.every((a, i) =>
+							cards.slice(i + 1).every(b => {
+								const x = a.getBoundingClientRect(),
+									y = b.getBoundingClientRect();
+								return x.right <= y.left + 1 || y.right <= x.left + 1 || x.bottom <= y.top + 1 || y.bottom <= x.top + 1;
+							})
+						),
+					`展开中宽度 ${Math.round(during)}px`
+				);
+				click('[data-action="dict-expand"][data-index="2"]');
+				await sleep(600);
+				check(
+					"收起恢复三列且动画清理",
+					cards.every(c => !c.classList.contains("expanded") && c.getAnimations().length === 0)
+				);
+				click('[data-action="profile"]');
+				click('[data-action="logout"]');
+				await until(() => q("#login-form"));
+				let blanks = 0,
+					frames = 0,
+					stages = new Set(),
+					monitor = true,
+					overlap = false,
+					copyVisible = true;
+				const sample = () => {
+					if (!monitor) return;
+					frames++;
+					if (!q(".login") && !q(".shell")) blanks++;
+					const submit = q(".login-submit");
+					if (submit) {
+						if (submit.classList.contains("loading")) stages.add("loading");
+						if (submit.classList.contains("contracting")) stages.add("contracting");
+						if (submit.classList.contains("confirmed")) stages.add("confirmed");
+					}
+					if (q(".login.leaving")) {
+						stages.add("particles");
+						copyVisible &&= Number(win.getComputedStyle(q(".story-main")).opacity) > 0.95;
+					}
+					if (q(".login-handoff") && q(".shell")) overlap = true;
+					win.requestAnimationFrame(sample);
+				};
+				win.requestAnimationFrame(sample);
+				const start = performance.now();
+				q("#login-form").requestSubmit();
+				await until(() => q(".shell") && !q(".login-handoff"));
+				monitor = false;
+				check("登录各阶段按序出现", [...stages].join(",") === "loading,contracting,confirmed,particles", [...stages].join(" → "));
+				check(
+					"登录与工作台交接无空白帧",
+					blanks === 0 && overlap,
+					`${frames} 个采样帧，空白 ${blanks}，耗时 ${Math.round(performance.now() - start)}ms`
+				);
+				check("粒子成勾期间文案保持可见", copyVisible);
+				check("登录过渡层已移除", !q(".login-handoff") && !q(".login-orb"));
+				output.dataset.result = results.every(r => r.pass) ? "passed" : "failed";
+				output.dataset.count = results.length;
+			} catch (error) {
+				check("运行异常", false, error.message);
+				output.dataset.result = "failed";
+			} finally {
+				for (const [storage, value] of [
+					[localStorage, originalLocal],
+					[sessionStorage, originalSession],
+				]) {
+					if (value === null) storage.removeItem("admin-demo-session");
+					else storage.setItem("admin-demo-session", value);
+				}
+				button.disabled = false;
+			}
+		};
+	</script>
+</html>
