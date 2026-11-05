@@ -13,6 +13,40 @@ Orbit Admin Template，一套注重交互动效的管理后台界面模版，适
 - 卡片与抽屉：原位展开、平滑让位、可中断的展开/收起动画。
 - 日志展示、命令搜索、深浅色切换和响应式布局。
 
+## 界面与动效演示
+
+以下截图与动图均来自项目实际运行。GIF 可直接预览；点击 MP4 链接可查看原尺寸演示。
+
+### 登录页
+
+按钮收缩为圆点，显示成功勾选，背景粒子汇成对勾后与工作台连续衔接。
+
+![登录页截图](docs/media/login-page.jpg)
+
+![登录转场动效演示](docs/media/login-demo.gif)
+
+[查看登录转场 MP4](docs/media/login-demo.mp4)
+
+### 权限星图
+
+从权限全景下钻到角色，连续切换节点与关系详情，画布和连线保持在原位。
+
+![权限星图截图](docs/media/permission-constellation.jpg)
+
+![权限星图下钻与节点切换动效](docs/media/constellation-demo.gif)
+
+[查看权限星图 MP4](docs/media/constellation-demo.mp4)
+
+### 卡片展开
+
+字典卡片展开为完整编辑区域，其他卡片平滑让位，再收起回到网格布局。
+
+![字典卡片展开截图](docs/media/cards-expanded.jpg)
+
+![字典卡片展开与收起动效](docs/media/cards-demo.gif)
+
+[查看卡片展开 MP4](docs/media/cards-demo.mp4)
+
 ## 本地运行
 
 需要 Node.js 20 或以上版本。项目无第三方运行依赖，无需安装依赖或构建。
@@ -40,9 +74,10 @@ index.html          页面入口
 styles.css          布局、主题与动画
 app.js              页面、路由与本地交互
 constellation.js    权限星图与连续运动
-graph.js           组织图、刻度环与共用数据
+graph.js            组织图、刻度环与共用数据
 server.mjs          本地静态文件服务器
 motion-check.html   浏览器动效回归验证
+docs/media/         README 截图、GIF 与 MP4 演示
 ```
 
 ## 开发说明
